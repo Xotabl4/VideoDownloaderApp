@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.xotabl4.ytdlpgui.R
 
@@ -79,6 +80,21 @@ object FormatsRepository {
         throw IllegalStateException(context.getString(R.string.error_vk_channel))
       }
 
+      // RuTube: веб-API отдаёт 1440p/2160p, yt-dlp — только 1080p.
+      if (RuTubeQuality.matches(url)) {
+        val hq =
+          runCatching { RuTubeQuality.formats(context, url) }
+            .onFailure { Log.w(TAG, "rutube web options failed: ${it.message?.take(200)}") }
+            .getOrNull()
+        if (hq != null && hq.videoAudio.isNotEmpty()) {
+          Log.i(
+            TAG,
+            "rutube web options: formats=${hq.videoAudio.size}, max=${hq.videoAudio.maxOf { it.height }}",
+          )
+          return@withContext hq
+        }
+      }
+
       // Диагностика impersonation доступна отдельно (CurlImpersonate.probe), в рабочем пути не нужна.
 
       val effectiveUrl = url
@@ -138,10 +154,10 @@ object FormatsRepository {
           saveLastError(context, url, raw, response)
           throw IllegalStateException(vkBlockedMessage(context, url) ?: DownloadErrors.forUrl(context, url, raw))
         }
-      // RuTube не кладёт название плейлиста в `-J` — добираем его из публичного API.
-      val rutube = if (parsed.isPlaylist && parsed.playlistTitle.isBlank()) rutubePlaylistMeta(url) else null
-      var playlistTitle = rutube?.first ?: parsed.playlistTitle
-      var playlistCount = rutube?.second ?: parsed.playlistCount
+      // RuTube: название/счётчик и первые ролики (для 4K) — из публичного API.
+      val rutubeMeta = if (parsed.isPlaylist) rutubePlaylistMeta(url) else null
+      var playlistTitle = rutubeMeta?.title?.takeIf { it.isNotBlank() } ?: parsed.playlistTitle
+      var playlistCount = rutubeMeta?.count?.takeIf { it > 0 } ?: parsed.playlistCount
       // VK не отдаёт в `-J` ни названия, ни количества видео (страница собирается скриптами):
       // берём их из того же `al_video.php`, которым пользуется сам экстрактор.
       if (parsed.isPlaylist && playlistTitle.isBlank() && VkPlaylist.matches(url)) {
@@ -202,6 +218,23 @@ object FormatsRepository {
         "parsed '${formats.title}': videoAudio=${formats.videoAudio.size}, " +
           "videoOnly=${formats.videoOnly.size}, audioOnly=${formats.audioOnly.size}",
       )
+      // RuTube-плейлист: качества первых серий через веб-API (yt-dlp видит только 1080p).
+      val sampleUrls = rutubeMeta?.videoUrls.orEmpty()
+      if (sampleUrls.isNotEmpty()) {
+        val sampled = sampleUrls.mapNotNull { entry ->
+          runCatching { RuTubeQuality.formats(context, entry) }.getOrNull()
+        }
+        val hqItems =
+          sampled.flatMap { it.videoAudio }.distinctBy { it.width }.sortedByDescending { it.width }
+        if (hqItems.isNotEmpty()) {
+          Log.i(
+            TAG,
+            "rutube playlist formats: ${hqItems.size}, max=${hqItems.maxOf { it.height }} " +
+              "(серии: ${sampleUrls.size})",
+          )
+          return@withContext formats.copy(videoAudio = hqItems)
+        }
+      }
       formats
     }
 
@@ -278,32 +311,62 @@ object FormatsRepository {
     }
   }
 
-  /**
-   * Название и число видео плейлиста RuTube: yt-dlp для него не заполняет `title`,
-   * а публичный API `api/playlist/custom/<id>/` отдаёт и `title`, и `videos_count`.
-   */
-  private fun rutubePlaylistMeta(url: String): Pair<String, Int>? {
+  private data class RuPlaylistMeta(
+    val title: String,
+    val count: Int,
+    /** Первые ролики: по ним собираем общий список качеств. */
+    val videoUrls: List<String>,
+  )
+
+  /** Метаданные плейлиста RuTube: название, счётчик и первые ролики (для 4K). */
+  private fun rutubePlaylistMeta(url: String): RuPlaylistMeta? {
     val id = RUTUBE_PLAYLIST_REGEX.find(url)?.groupValues?.getOrNull(1) ?: return null
     return runCatching {
+        val metaBody = fetchText("https://rutube.ru/api/playlist/custom/$id/") ?: return null
+        val meta = JSONObject(metaBody)
+        val videoUrls =
+          runCatching {
+              val body =
+                fetchText("https://rutube.ru/api/playlist/custom/$id/videos/?limit=3&offset=0")
+                  ?: return@runCatching emptyList<String>()
+              // API отдаёт `{"results":[...]}`; на всякий случай поддерживаем и «голый» массив.
+              val items =
+                runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
+                  ?: runCatching { JSONArray(body) }.getOrNull()
+                  ?: return@runCatching emptyList<String>()
+              (0 until items.length()).mapNotNull { index ->
+                items
+                  .getJSONObject(index)
+                  .optString("video_url")
+                  .takeIf { it.startsWith("http") }
+              }
+            }
+            .getOrDefault(emptyList())
+        RuPlaylistMeta(
+          title = meta.optString("title").trim(),
+          count = meta.optInt("videos_count", 0),
+          videoUrls = videoUrls,
+        )
+      }
+      .getOrNull()
+  }
+
+  /** GET текста с короткими таймаутами; `null` — ошибка сети/HTTP. */
+  private fun fetchText(address: String): String? =
+    runCatching {
         val connection =
-          (URL("https://rutube.ru/api/playlist/custom/$id/").openConnection() as HttpURLConnection).apply {
+          (URL(address).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5_000
-            readTimeout = 5_000
+            readTimeout = 7_000
             requestMethod = "GET"
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
           }
         try {
           if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-          val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-          val json = JSONObject(body)
-          val title = json.optString("title").trim()
-          if (title.isEmpty()) return null
-          title to json.optInt("videos_count", 0)
+          connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally {
           connection.disconnect()
         }
       }
       .getOrNull()
-  }
-
 }

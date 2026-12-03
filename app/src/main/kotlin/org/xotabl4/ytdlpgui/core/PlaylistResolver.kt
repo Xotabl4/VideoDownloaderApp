@@ -13,11 +13,8 @@ import kotlinx.coroutines.withContext
 data class PlaylistEntry(val url: String, val title: String)
 
 /**
- * Список серий плейлиста для параллельной загрузки.
- *
- * `yt-dlp --flat-playlist --print` отдаёт по строке на серию и не разворачивает форматы,
- * поэтому список приходит быстро. Если площадка список не отдала (или он пуст),
- * [DownloadManager] качает плейлист одним процессом, как раньше.
+ * Список серий через `yt-dlp --flat-playlist --print`.
+ * Пустой список — плейлист качается одним процессом.
  */
 object PlaylistResolver {
   private const val TAG = "PlaylistResolver"
@@ -70,10 +67,7 @@ object PlaylistResolver {
     return result.values.toList()
   }
 
-  /**
-   * Ссылка на серию. В flat-режиме часть площадок отдаёт только id ролика,
-   * поэтому достраиваем адрес по хосту исходного плейлиста.
-   */
+  /** Ссылка на серию; в flat-режиме часть площадок отдаёт только id. */
   fun entryUrl(baseUrl: String, rawUrl: String, webpageUrl: String): String? {
     webpageUrl.trim().takeIf { it.startsWith("http") }?.let {
       return it

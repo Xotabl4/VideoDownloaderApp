@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -68,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -264,11 +267,11 @@ private fun UrlPill(
         )
       }
       if (url.isNotEmpty()) {
-        Text(
-          text = "✕",
-          modifier = Modifier.clickable(onClick = onClear).padding(4.dp),
-          color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f),
-          style = MaterialTheme.typography.titleMedium,
+        Icon(
+          painter = painterResource(R.drawable.ic_close),
+          contentDescription = stringResource(R.string.link_clear),
+          tint = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f),
+          modifier = Modifier.clickable(onClick = onClear).padding(4.dp).size(18.dp),
         )
       }
       Button(
@@ -590,7 +593,12 @@ private fun PickerRow(label: String, chosen: FormatItem?, auto: FormatItem?, onC
           )
         }
       }
-      Text(text = "▾", style = MaterialTheme.typography.titleMedium)
+      Icon(
+        painter = painterResource(R.drawable.ic_arrow_drop_down),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(24.dp),
+      )
     }
   }
 }
@@ -631,9 +639,15 @@ private fun QualitySheet(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      TextButton(onClick = onDismiss) { Text("‹", style = MaterialTheme.typography.titleLarge) }
       Text(text = title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-      TextButton(onClick = onDismiss) { Text("✕", style = MaterialTheme.typography.titleMedium) }
+      TextButton(onClick = onDismiss) {
+        Icon(
+          painter = painterResource(R.drawable.ic_close),
+          contentDescription = stringResource(R.string.dialog_cancel),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp),
+        )
+      }
     }
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
       item {

@@ -1,5 +1,6 @@
 package org.xotabl4.ytdlpgui
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,11 +36,11 @@ import org.xotabl4.ytdlpgui.ui.library.LibraryScreen
 import org.xotabl4.ytdlpgui.ui.link.LinkScreen
 import org.xotabl4.ytdlpgui.ui.settings.SettingsScreen
 
-/** Нижние вкладки: Главная, Загрузки, Настройки. */
-enum class MainTab(@StringRes val labelRes: Int, val glyph: String) {
-  Home(R.string.nav_home, "⌂"),
-  Library(R.string.nav_library, "▤"),
-  Settings(R.string.nav_settings, "⚙"),
+/** Нижние вкладки: Главная, Загрузки, Настройки. Иконки — один набор Material (векторные). */
+enum class MainTab(@StringRes val labelRes: Int, @DrawableRes val iconRes: Int) {
+  Home(R.string.nav_home, R.drawable.ic_nav_home),
+  Library(R.string.nav_library, R.drawable.ic_nav_downloads),
+  Settings(R.string.nav_settings, R.drawable.ic_nav_settings),
 }
 
 /** Три экрана в [HorizontalPager]; нижняя панель синхронизирована с текущей страницей. */
@@ -82,7 +85,11 @@ private fun MainBottomBar(pagerState: PagerState, onSelect: (Int) -> Unit) {
         modifier = Modifier.testTag("tab-${entry.name.lowercase()}"),
         icon = {
           Box {
-            Text(entry.glyph, style = MaterialTheme.typography.titleLarge)
+            Icon(
+              painter = painterResource(entry.iconRes),
+              contentDescription = null,
+              modifier = Modifier.size(24.dp),
+            )
             if (entry == MainTab.Settings && hasUpdate) {
               Box(
                 modifier =

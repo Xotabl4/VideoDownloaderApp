@@ -81,6 +81,9 @@
     <string name="library_video">Video</string>
     <string name="library_size">Size: %1$s</string>
     <string name="library_progress_completed">Progress: Completed</string>
+    <string name="library_check_files">Check</string>
+    <string name="library_file_missing">Video was moved, renamed or deleted</string>
+    <string name="history_remove_from_list">Remove from list</string>
     <string name="library_progress_downloading">Progress: Downloading %1$d%%</string>
     <string name="library_downloading_title">Downloading…</string>
     <string name="home_pill_hint">Paste a video link</string>

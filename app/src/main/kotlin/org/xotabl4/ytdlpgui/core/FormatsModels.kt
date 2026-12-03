@@ -17,6 +17,8 @@ data class RawFormat(
   val dynamicRange: String? = null,
   /** Подпись потока из yt-dlp (`format_note`). */
   val formatNote: String? = null,
+  /** Язык аудиодорожки (`ru`, `en-US`, …); у видеоформатов пусто. */
+  val language: String? = null,
 )
 
 /** Формат, готовый к показу в списке. */
@@ -38,6 +40,8 @@ data class FormatItem(
   val fps: Double = 0.0,
   /** Пусто, если источник не сообщил. */
   val dynamicRange: String = "",
+  /** Язык аудиодорожки (`RU`, `EN-US`, …); пусто, если источник не сообщил. */
+  val language: String = "",
 )
 
 /** Результат разбора: категории форматов и данные для карточки в библиотеке. */

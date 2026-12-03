@@ -92,6 +92,7 @@ object FormatsJson {
           fps = o.doubleOrNull("fps"),
           dynamicRange = o.stringOrNull("dynamic_range"),
           formatNote = o.stringOrNull("format_note"),
+          language = o.stringOrNull("language"),
         )
     }
     return formats

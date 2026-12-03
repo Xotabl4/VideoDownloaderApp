@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -44,9 +45,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +96,9 @@ fun LibraryScreen(modifier: Modifier = Modifier) {
   var clearTasksRequested by remember { mutableStateOf(false) }
   // Задача, для которой открыта «шторка» с сериями плейлиста.
   var sheetTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+  // Файлы записей проверяем, когда карточка показывается; «Проверить» перезапускает проверку.
+  var checkToken by remember { mutableStateOf(0) }
+  var missingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
   // Отменённые и упавшие загрузки остаются в списке; идущие показываем отдельными карточками
   // (их может быть несколько — параллельные загрузки).
@@ -121,6 +125,7 @@ fun LibraryScreen(modifier: Modifier = Modifier) {
         modifier = Modifier.weight(1f),
       )
       if (entries.isNotEmpty()) {
+        TextButton(onClick = { checkToken++ }) { Text(stringResource(R.string.library_check_files)) }
         TextButton(onClick = { clearRequested = true }) { Text(stringResource(R.string.history_clear)) }
       }
     }
@@ -184,11 +189,19 @@ fun LibraryScreen(modifier: Modifier = Modifier) {
           LibraryCard(
             index = index + 1,
             entry = entry,
+            missing = entry.id in missingIds,
+            checkToken = checkToken,
+            onChecked = { exists ->
+              missingIds = if (exists) missingIds - entry.id else missingIds + entry.id
+            },
             onOpen = { LibraryActions.open(context, entry) },
             onRetry = {
               ensureNotifications { LibraryActions.retry(context, entry) }
             },
             onDelete = { pendingDelete = entry },
+            onRemoveFromList = {
+              scope.launch { DownloadHistory.remove(context, entry.id, deleteFile = false) }
+            },
           )
         }
         item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -470,24 +483,29 @@ private fun SeriesRow(item: PlaylistItemProgress) {
       SeriesBar(progress = item.percent / 100f, done = item.done, failed = item.failed)
     }
     Spacer(modifier = Modifier.width(10.dp))
-    Text(
-      text =
-        when {
-          item.done -> "✓"
-          item.failed -> "!"
-          item.percent > 0 -> "${item.percent}%"
-          else -> ""
-        },
-      style = MaterialTheme.typography.labelSmall,
-      color =
-        when {
-          item.done -> SuccessGreen
-          item.failed -> MaterialTheme.colorScheme.error
-          else -> MaterialTheme.colorScheme.onSurfaceVariant
-        },
-      textAlign = TextAlign.End,
-      modifier = Modifier.width(36.dp),
-    )
+    Box(modifier = Modifier.width(36.dp), contentAlignment = Alignment.CenterEnd) {
+      when {
+        item.done ->
+          Icon(
+            painter = painterResource(R.drawable.ic_check),
+            contentDescription = null,
+            tint = SuccessGreen,
+            modifier = Modifier.size(16.dp),
+          )
+        item.failed ->
+          Text(
+            text = "!",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        item.percent > 0 ->
+          Text(
+            text = "${item.percent}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+      }
+    }
   }
 }
 
@@ -573,11 +591,25 @@ private fun TaskCard(task: DownloadTask, onRetry: () -> Unit, onDelete: () -> Un
 private fun LibraryCard(
   index: Int,
   entry: HistoryEntry,
+  missing: Boolean,
+  checkToken: Int,
+  onChecked: (Boolean) -> Unit,
   onOpen: () -> Unit,
   onRetry: () -> Unit,
   onDelete: () -> Unit,
+  onRemoveFromList: () -> Unit,
 ) {
-  Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable(onClick = onOpen)) {
+  val context = LocalContext.current
+  // Проверяем файл при показе и по кнопке «Проверить».
+  LaunchedEffect(entry.id, checkToken) {
+    onChecked(withContext(Dispatchers.IO) { DownloadHistory.exists(context, entry) })
+  }
+  Card(
+    modifier =
+      Modifier.fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 6.dp)
+        .clickable(enabled = !missing, onClick = onOpen)
+  ) {
     Row(
       modifier = Modifier.padding(10.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -604,21 +636,43 @@ private fun LibraryCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-          text = stringResource(R.string.library_progress_completed),
+          text =
+            if (missing) {
+              stringResource(R.string.library_file_missing)
+            } else {
+              stringResource(R.string.library_progress_completed)
+            },
           style = MaterialTheme.typography.bodySmall,
-          color = SuccessGreen,
+          color = if (missing) MaterialTheme.colorScheme.error else SuccessGreen,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           TextButton(onClick = onRetry, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
             Text(stringResource(R.string.history_retry), style = MaterialTheme.typography.labelMedium)
           }
-          TextButton(onClick = onDelete, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
-            Text(stringResource(R.string.history_delete), style = MaterialTheme.typography.labelMedium)
+          if (missing) {
+            TextButton(
+              onClick = onRemoveFromList,
+              contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+            ) {
+              Text(
+                stringResource(R.string.history_remove_from_list),
+                style = MaterialTheme.typography.labelMedium,
+              )
+            }
+          } else {
+            TextButton(onClick = onDelete, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+              Text(stringResource(R.string.history_delete), style = MaterialTheme.typography.labelMedium)
+            }
           }
         }
       }
       Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        Text(text = "✓", color = SuccessGreen, style = MaterialTheme.typography.titleMedium)
+        Icon(
+          painter = painterResource(if (missing) R.drawable.ic_close else R.drawable.ic_check),
+          contentDescription = null,
+          tint = if (missing) MaterialTheme.colorScheme.error else SuccessGreen,
+          modifier = Modifier.size(20.dp),
+        )
       }
     }
   }
@@ -651,11 +705,11 @@ private fun Thumbnail(entry: HistoryEntry, modifier: Modifier = Modifier) {
         modifier = Modifier.matchParentSize(),
       )
     } else {
-      Text(
-        text = "▶",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.align(Alignment.Center),
+      Icon(
+        painter = painterResource(R.drawable.ic_play_arrow),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.Center).size(28.dp),
       )
     }
     val duration = FormatsParser.formatDuration(entry.durationSeconds)

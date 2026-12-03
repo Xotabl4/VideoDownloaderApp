@@ -159,10 +159,19 @@ class FormatPickerTest {
     val hdr = item("3", "mp4", 2160, 9000.0, 0).copy(fps = 60.0, dynamicRange = "HDR10")
     val fractional = item("4", "mp4", 1080, 4000.0, 0).copy(fps = 59.94)
 
-    assertEquals("1080p", FormatPicker.qualityTitle(plain))
-    assertEquals("2160p 60fps", FormatPicker.qualityTitle(sixty))
-    assertEquals("2160p 60fps HDR10", FormatPicker.qualityTitle(hdr))
-    assertEquals("1080p 59.94fps", FormatPicker.qualityTitle(fractional))
+    assertEquals("1080p HD", FormatPicker.qualityTitle(plain))
+    assertEquals("2160p 4K 60fps", FormatPicker.qualityTitle(sixty))
+    assertEquals("2160p 4K 60fps HDR10", FormatPicker.qualityTitle(hdr))
+    assertEquals("1080p HD 59.94fps", FormatPicker.qualityTitle(fractional))
+  }
+
+  @Test
+  fun `cinematic wide frame is labelled by the larger side`() {
+    // RuTube отдаёт 1920x960: подпись «960p» путала, теперь это 1080p HD.
+    val wide = item("default-2756-0", "mp4", 960, 2756.0, 0).copy(width = 1920)
+
+    assertEquals("1080p HD", FormatPicker.qualityLabel(wide))
+    assertEquals("FHD", FormatPicker.badge(wide))
   }
 
   @Test

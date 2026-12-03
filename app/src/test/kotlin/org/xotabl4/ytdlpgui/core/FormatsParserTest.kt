@@ -192,6 +192,116 @@ class FormatsParserTest {
     assertEquals(listOf("dash_sep-13", "dash_sep-9", "dash_webm-10", "dash_webm-9"), formats.audioOnly.map { it.formatId })
   }
 
+  @Test
+  fun `youtube multi-audio prefers the russian track`() {
+    fun audio(id: String, ext: String, codec: String, language: String, tbr: Double) =
+      RawFormat(
+        formatId = id,
+        ext = ext,
+        vcodec = "none",
+        acodec = codec,
+        filesize = null,
+        filesizeApprox = null,
+        width = null,
+        height = null,
+        tbr = tbr,
+        language = language,
+      )
+
+    val formats =
+      FormatsParser.build(
+        "YouTube",
+        listOf(
+          RawFormat(
+            formatId = "401",
+            ext = "mp4",
+            vcodec = "av01.0.12M.08",
+            acodec = "none",
+            filesize = null,
+            filesizeApprox = null,
+            width = 3840,
+            height = 1920,
+            tbr = 3858.0,
+          ),
+          audio("251-0", "webm", "opus", "en-US", 112.0),
+          audio("251-1", "webm", "opus", "ru", 111.0),
+          audio("140-0", "m4a", "mp4a.40.2", "en-US", 129.0),
+          audio("140-1", "m4a", "mp4a.40.2", "ru", 129.0),
+        ),
+      )
+
+    // Английские дубли отброшены, даже когда у них выше битрейт.
+    assertEquals(listOf("140-1", "251-1"), formats.audioOnly.map { it.formatId })
+    // Видео склеивается с русской m4a, язык виден в подсказке.
+    assertEquals("401+140-1", formats.videoAudio.single().downloadId)
+    assertEquals("RU", formats.videoAudio.single().language)
+    assertTrue(formats.videoAudio.single().tooltip.contains("Язык: RU"))
+  }
+
+  @Test
+  fun `language region variant matches preference`() {
+    fun audio(id: String, language: String, tbr: Double) =
+      RawFormat(
+        formatId = id,
+        ext = "m4a",
+        vcodec = "none",
+        acodec = "mp4a.40.2",
+        filesize = null,
+        filesizeApprox = null,
+        width = null,
+        height = null,
+        tbr = tbr,
+        language = language,
+      )
+
+    val formats =
+      FormatsParser.build(
+        "YouTube",
+        listOf(
+          audio("140-0", "en-US", 130.0),
+          audio("140-1", "ru-RU", 129.0),
+        ),
+      )
+
+    assertEquals(listOf("140-1"), formats.audioOnly.map { it.formatId })
+  }
+
+  @Test
+  fun `without russian track keeps the original language`() {
+    val formats =
+      FormatsParser.build(
+        "YouTube",
+        listOf(
+          RawFormat(
+            formatId = "401",
+            ext = "mp4",
+            vcodec = "avc1",
+            acodec = "none",
+            filesize = null,
+            filesizeApprox = null,
+            width = 1920,
+            height = 1080,
+            tbr = 4000.0,
+          ),
+          RawFormat(
+            formatId = "140-0",
+            ext = "m4a",
+            vcodec = "none",
+            acodec = "mp4a.40.2",
+            filesize = null,
+            filesizeApprox = null,
+            width = null,
+            height = null,
+            tbr = 129.0,
+            language = "en-US",
+          ),
+        ),
+      )
+
+    assertEquals(listOf("140-0"), formats.audioOnly.map { it.formatId })
+    assertEquals("401+140-0", formats.videoAudio.single().downloadId)
+  }
+
   private fun rutube(id: String, height: Int, tbr: Double): RawFormat =
     RawFormat(
       formatId = id,

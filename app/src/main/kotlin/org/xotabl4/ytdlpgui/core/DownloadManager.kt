@@ -483,13 +483,22 @@ object DownloadManager {
       val isPornHub = PhCookies.isPornHub(url)
       val fromHarvest = isPornHub && formatId.startsWith("ph:")
       val phQuality = if (fromHarvest) formatId.removePrefix("ph:").toIntOrNull() else null
-      val effectiveUrl =
-        if (fromHarvest) {
-          PhHarvest.urlForQuality(phQuality)
-            ?: PhHarvest.resolveAll(context, url).variants.firstOrNull()?.url
-            ?: throw IllegalStateException(context.getString(R.string.error_pornhub_stream))
+      // RuTube: «своё» качество `ru:<ширина>` — берём свежую подписанную ссылку на вариант.
+      val ruWidth =
+        if (formatId.startsWith(RuTubeQuality.ID_PREFIX) && RuTubeQuality.matches(url)) {
+          formatId.removePrefix(RuTubeQuality.ID_PREFIX).toIntOrNull()
         } else {
-          url
+          null
+        }
+      val ruStream = ruWidth?.let { RuTubeQuality.streamUrl(context, url, it) }
+      val effectiveUrl =
+        when {
+          ruStream != null -> ruStream
+          fromHarvest ->
+            PhHarvest.urlForQuality(phQuality)
+              ?: PhHarvest.resolveAll(context, url).variants.firstOrNull()?.url
+              ?: throw IllegalStateException(context.getString(R.string.error_pornhub_stream))
+          else -> url
         }
 
       val request =
@@ -504,6 +513,10 @@ object DownloadManager {
             "-f",
             when {
               fromHarvest -> "best"
+              ruStream != null -> "best"
+              ruWidth != null -> "bv*+ba/b"
+              // `ru:…` — наш id, для yt-dlp это не формат страницы/плейлиста.
+              isPlaylist && formatId.startsWith(RuTubeQuality.ID_PREFIX) -> "bv*+ba/b"
               isPlaylist || inPlaylist -> "$formatId/bv*+ba/b"
               else -> formatId
             },
@@ -516,10 +529,10 @@ object DownloadManager {
             addOption("--add-header", "Origin: https://www.pornhub.com")
           }
           applyConversion(mergeFormat)
-          // PornHub: имя файла из названия видео, иначе из ссылки получится мусор.
+          // Прямой поток не знает названия — берём из карточки.
           val outputName =
-            if (isPornHub) {
-              val safe = DownloadStorage.sanitize(title.ifBlank { "PornHub" })
+            if (isPornHub || ruStream != null) {
+              val safe = DownloadStorage.sanitize(title.ifBlank { "RuTube" })
               "$safe.%(ext)s"
             } else {
               "%(title)s.%(ext)s"
@@ -759,10 +772,7 @@ object DownloadManager {
   /** id серии плейлиста: отдельный процесс, отдельный кэш, отдельная отмена. */
   private fun childId(parentId: String, index: Int): String = "$parentId#$index"
 
-  /**
-   * Плейлист параллельно: каждая серия — отдельный процесс yt-dlp и отдельный слот.
-   * Лимит берётся из настроек, поэтому одновременно идёт не больше N серий.
-   */
+  /** Плейлист параллельно: серия — процесс и слот, лимит из настроек. */
   private suspend fun runPlaylist(context: Context, parent: Session, entries: List<PlaylistEntry>) {
     val taskId = parent.id
     val total = entries.size
@@ -864,10 +874,7 @@ object DownloadManager {
     }
   }
 
-  /**
-   * Общая карточка плейлиста: процент — среднее по сериям, детали — в `playlistItems`.
-   * Так полоса не прыгает, а в «шторке» видно каждую серию отдельно.
-   */
+  /** Карточка плейлиста: средний процент и серии для «шторки». */
   private fun publishPlaylist(
     context: Context,
     parent: Session,

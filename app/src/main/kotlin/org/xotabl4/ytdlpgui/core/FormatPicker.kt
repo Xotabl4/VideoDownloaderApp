@@ -29,10 +29,12 @@ object FormatPicker {
   /** Лучший формат из списка. */
   fun best(items: List<FormatItem>): FormatItem? = sortedByQuality(items).firstOrNull()
 
-  /** Подпись качества: 2160p или 128k. */
+  /** Подпись качества: 1080p HD или 128k. */
   fun qualityLabel(item: FormatItem, videoLabel: String = "Видео", audioLabel: String = "Аудио"): String =
     when {
-      item.hasVideo && item.height > 0 -> "${item.height}p"
+      // Кинокадры 1920x960: подпись по большей стороне.
+      item.hasVideo && (item.width > 0 || item.height > 0) ->
+        FormatsParser.resolutionLabel(item.width, item.height)
       item.hasVideo -> videoLabel
       item.tbr > 0 -> "${item.tbr.toInt()}k"
       else -> audioLabel
@@ -53,19 +55,20 @@ object FormatPicker {
     return if (extras.isEmpty()) base else "$base ${extras.joinToString(" ")}"
   }
 
-  /** Бейдж 4K, 2K, FHD, HD или SD. */
-  fun badge(item: FormatItem): String? =
-    when {
-      !item.hasVideo || item.height <= 0 -> null
-      item.height >= 2000 -> "4K"
-      item.height >= 1400 -> "2K"
-      item.height >= 1000 -> "FHD"
-      item.height >= 700 -> "HD"
-      item.height >= 400 -> "SD"
+  /** Бейдж 4K, 2K, FHD, HD или SD — по стандартной «корзине» разрешения. */
+  fun badge(item: FormatItem): String? {
+    if (!item.hasVideo) return null
+    return when (FormatsParser.resolutionLabel(item.width, item.height)) {
+      "2160p 4K" -> "4K"
+      "1440p HD" -> "2K"
+      "1080p HD" -> "FHD"
+      "720p" -> "HD"
+      "480p" -> "SD"
       else -> null
     }
+  }
 
-  /** Подробности строки: контейнер, кодеки, fps, битрейт, размер. */
+  /** Подробности строки: контейнер, кодеки, fps, язык, битрейт, размер. */
   fun detail(item: FormatItem): String {
     val fps = FormatsParser.fpsLabel(item.fps)
     val parts =
@@ -74,6 +77,7 @@ object FormatPicker {
         "V: ${item.vcodecShort} / A: ${item.acodecShort}",
         fps,
         item.dynamicRange.takeIf { it.isNotBlank() },
+        item.language.takeIf { it.isNotBlank() },
         "${item.tbr.toInt()}k",
         FormatsParser.sizeLabel(item.rawFilesize),
       )
@@ -81,8 +85,10 @@ object FormatPicker {
   }
 
   /** Подпись аудиодорожки. */
-  fun audioDetail(item: FormatItem): String =
-    "A: ${item.acodecShort} · ${FormatsParser.sizeLabel(item.rawFilesize)}"
+  fun audioDetail(item: FormatItem): String {
+    val language = item.language.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    return "A: ${item.acodecShort}$language · ${FormatsParser.sizeLabel(item.rawFilesize)}"
+  }
 
   /** id для `-f` с отдельными потоками. */
   fun mergedId(video: FormatItem, audio: FormatItem?): String =

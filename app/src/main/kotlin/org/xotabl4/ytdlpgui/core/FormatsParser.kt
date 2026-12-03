@@ -9,6 +9,9 @@ import java.util.Locale
 object FormatsParser {
   private const val NO_CODEC = "none"
 
+  /** Языки, которым отдаём предпочтение, когда площадка предлагает несколько дорожек. */
+  private val PREFERRED_LANGUAGES = listOf("ru")
+
   /** Подпись разрешения, например `1080p FHD`. */
   fun resolutionLabel(width: Int, height: Int): String {
     if (width == 0 && height == 0) return "Unknown"
@@ -68,7 +71,7 @@ object FormatsParser {
     val videoOnly = mutableListOf<FormatItem>()
     val audioOnly = mutableListOf<FormatItem>()
 
-    for (f in dedupe(raw)) {
+    for (f in dedupe(filterPreferredLanguage(raw))) {
       val ext = f.ext?.takeIf { it.isNotBlank() } ?: "unknown"
       val vcodec = f.vcodec?.takeIf { it.isNotBlank() } ?: NO_CODEC
       val acodec = f.acodec?.takeIf { it.isNotBlank() } ?: NO_CODEC
@@ -78,6 +81,8 @@ object FormatsParser {
       val tbr = f.tbr ?: 0.0
       val fps = f.fps ?: 0.0
       val dynamicRange = f.dynamicRange.orEmpty().takeIf { it.isNotBlank() && it != "SDR" }.orEmpty()
+      val language = f.language.orEmpty().trim().uppercase(Locale.ROOT)
+      val languageSuffix = language.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
 
       val hasVideo = vcodec != NO_CODEC
       val hasAudio = acodec != NO_CODEC
@@ -91,12 +96,14 @@ object FormatsParser {
 
       val shortDesc =
         if (hasVideo) {
-          "[$ext] ${resolutionLabel(width, height)}${if (extras.isEmpty()) "" else " $extras"} - " +
+          "[$ext] ${resolutionLabel(width, height)}${if (extras.isEmpty()) "" else " $extras"}$languageSuffix - " +
             "${tbr.toInt()}k - $sizeStr"
         } else {
-          "[$ext] Аудио - ${tbr.toInt()}k - $sizeStr"
+          "[$ext] Аудио$languageSuffix - ${tbr.toInt()}k - $sizeStr"
         }
-      val tooltip = "Кодеки: $codecStr\nБитрейт: ${tbr.toInt()}k\nРазмер: $sizeStr"
+      val tooltip =
+        "Кодеки: $codecStr\nБитрейт: ${tbr.toInt()}k\nРазмер: $sizeStr" +
+          if (language.isBlank()) "" else "\nЯзык: $language"
 
       val item =
         FormatItem(
@@ -115,6 +122,7 @@ object FormatsParser {
           acodecShort = acodecShort,
           fps = fps,
           dynamicRange = dynamicRange,
+          language = language,
         )
 
       when {
@@ -147,8 +155,14 @@ object FormatsParser {
           item.copy(
             shortDesc =
               "[${item.ext}] ${resolutionLabel(item.width, item.height)} - ${combinedTbr.toInt()}k - $sizeStr",
-            tooltip = "Кодеки: $codecStr\nБитрейт: ${combinedTbr.toInt()}k\nРазмер: $sizeStr",
+            tooltip =
+              "Кодеки: $codecStr\nБитрейт: ${combinedTbr.toInt()}k\nРазмер: $sizeStr" +
+                if (bestAudio.language.isBlank()) "" else "\nЯзык: ${bestAudio.language}",
             downloadId = "${item.formatId}+${bestAudio.formatId}",
+            language = bestAudio.language,
+            // Аудио добавляется при скачивании: в строке формата показываем его кодек, а не «None».
+            acodecShort = bestAudio.acodecShort,
+            hasAudio = true,
           )
       } else {
         combinedVideo +=
@@ -174,6 +188,25 @@ object FormatsParser {
       isPlaylist = isPlaylist,
     )
   }
+
+  /** Оставляет дорожки предпочитаемого языка, если он есть (YouTube multi-audio). */
+  private fun filterPreferredLanguage(raw: List<RawFormat>): List<RawFormat> {
+    val preferred = preferredLanguage(raw) ?: return raw
+    return raw.filter { f ->
+      val code = f.language?.lowercase(Locale.ROOT).orEmpty()
+      code.isBlank() || matchesLanguage(code, preferred)
+    }
+  }
+
+  private fun preferredLanguage(raw: List<RawFormat>): String? {
+    val codes =
+      raw.mapNotNull { it.language?.lowercase(Locale.ROOT)?.takeIf { code -> code.isNotBlank() } }
+    return PREFERRED_LANGUAGES.firstOrNull { preferred -> codes.any { matchesLanguage(it, preferred) } }
+  }
+
+  /** `ru` совпадает с `ru`, `ru-RU`, `ru_RU`. */
+  private fun matchesLanguage(code: String, preferred: String): Boolean =
+    code == preferred || code.startsWith("$preferred-") || code.startsWith("${preferred}_")
 
   /** Убирает повторы одинаковых дорожек. */
   private fun dedupe(raw: List<RawFormat>): List<RawFormat> {

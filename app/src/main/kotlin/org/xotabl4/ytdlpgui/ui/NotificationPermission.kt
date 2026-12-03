@@ -76,8 +76,7 @@ fun rememberNotificationPermissionRequester(): (onReady: () -> Unit) -> Unit {
     )
   }
 
-  // Лямбду не запоминаем: иначе она держит старое значение `missingPermission`
-  // (например, «разрешения нет») и после выдачи разрешения кнопка «Скачать» молчит.
+  // Не запоминаем лямбду: после выдачи разрешения она хранит старое `missingPermission`.
   return { onReady ->
     when {
       missingPermission -> {

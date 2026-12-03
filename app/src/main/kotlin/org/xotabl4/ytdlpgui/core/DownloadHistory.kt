@@ -2,6 +2,7 @@ package org.xotabl4.ytdlpgui.core
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.util.Log
 import java.io.File
@@ -183,6 +184,32 @@ object DownloadHistory {
     val fileDeleted = if (deleteFile) deleteStoredFile(context, entry.uri) else false
     return fileDeleted
   }
+
+  /** Файл записи ещё на месте (не удалён/перемещён/переименован). */
+  suspend fun exists(context: Context, entry: HistoryEntry): Boolean =
+    withContext(Dispatchers.IO) {
+      if (entry.uri.isNotBlank()) {
+        return@withContext runCatching {
+            val parsed = Uri.parse(entry.uri)
+            if (parsed.scheme == "file") {
+              File(parsed.path.orEmpty()).exists()
+            } else {
+              // MediaStore и SAF: открываем дескриптор — у удалённого файла его уже нет.
+              context.contentResolver.openAssetFileDescriptor(parsed, "r")?.use { true } ?: false
+            }
+          }
+          .onFailure { Log.d(TAG, "файл не найден $entry.uri: ${it.message}") }
+          .getOrDefault(false)
+      }
+      // Старые записи без URI: пробуем путь в «Загрузках».
+      if (entry.displayPath.isBlank()) return@withContext false
+      val relative = entry.displayPath.removePrefix("Download/").trimStart('/')
+      runCatching {
+          File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), relative)
+            .exists()
+        }
+        .getOrDefault(false)
+    }
 
   /** Очищает историю; [deleteFiles] удаляет и сами файлы. */
   suspend fun clear(context: Context, deleteFiles: Boolean) {

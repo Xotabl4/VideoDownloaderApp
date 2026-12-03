@@ -82,6 +82,9 @@
     <string name="library_video">Видео</string>
     <string name="library_size">Size: %1$s</string>
     <string name="library_progress_completed">Progress: Completed</string>
+    <string name="library_check_files">Проверить</string>
+    <string name="library_file_missing">Видео перемещено, переименовано или удалено</string>
+    <string name="history_remove_from_list">Убрать из списка</string>
     <string name="library_progress_downloading">Progress: Downloading %1$d%%</string>
     <string name="library_downloading_title">Загрузка…</string>
     <string name="home_pill_hint">Вставьте ссылку на видео</string>
